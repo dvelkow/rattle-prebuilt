@@ -1,7 +1,22 @@
-#!/usr/bin/env bash
-set -euo pipefail
-root=$(dirname "$(dirname "$(realpath "$0")")")
-if [[ ! -x $root/rattle/bin/rattle ]]; then
+#!/bin/sh
+set -eu
+self=$0
+[ ! -L "$self" ] || self=$(realpath "$self")
+case "$self" in
+    */*) dir=${self%/*}; [ -n "$dir" ] || dir=/ ;;
+    *) dir=. ;;
+esac
+if [ -L "$dir" ]; then
+    dir=$(CDPATH= cd -- "$dir" && pwd -P)
+else
+    case "$dir" in
+        /*) case "$dir" in */../*|*/..|*/./*|*/.) dir=$(CDPATH= cd -- "$dir" && pwd -P) ;; esac ;;
+        *) dir=$(CDPATH= cd -- "$dir" && pwd -P) ;;
+    esac
+fi
+root=${dir%/*}
+[ -n "$root" ] || root=/
+if [ ! -x "$root/rattle/bin/rattle" ]; then
     bash "$root/setup.sh" >&2
 fi
 exec "$root/rattle/bin/rattle" "$@"

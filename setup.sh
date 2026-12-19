@@ -18,8 +18,15 @@ if (( $# > 1 )); then usage >&2; exit 2; fi
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] ||
     die 'This package needs x86-64 Linux. Use a compatible Linux host.'
-if [[ -r /proc/cpuinfo ]] && ! grep -qw avx2 /proc/cpuinfo; then
-    die 'AVX2 is missing. This build requires x86-64-v3. Check CPU exposure if using a VM.'
+if [[ -r /proc/cpuinfo ]]; then
+    cpu_flags=$(grep -m1 '^flags[[:space:]]*:' /proc/cpuinfo || true)
+    cpu_flags=" ${cpu_flags#*:} "
+    for feat in avx avx2 bmi1 bmi2 cx16 f16c fma lahf_lm movbe popcnt sse4_1 sse4_2 ssse3 xsave; do
+        [[ $cpu_flags == *" $feat "* ]] ||
+            die "CPU feature '$feat' is missing. This build requires x86-64-v3. Check CPU exposure if using a VM."
+    done
+    [[ $cpu_flags == *" abm "* || $cpu_flags == *" lzcnt "* ]] ||
+        die "CPU feature 'lzcnt/abm' is missing. This build requires x86-64-v3. Check CPU exposure if using a VM."
 fi
 for tool in realpath dirname sha256sum tar xz mktemp cmp; do
     command -v "$tool" >/dev/null || die "Missing $tool. Install GNU coreutils, diffutils, tar and xz-utils (or xz)."
@@ -30,20 +37,32 @@ cd "$root"
 archive=dist/rattle-linux-x86_64.tar.xz
 printf 'Checking Rattle package…\n'
 sha256sum --quiet -c SHA256SUMS || die 'Package integrity check failed. Get a fresh copy.'
+
+verified_fresh=false
 if [[ ! -e rattle && ! -L rattle ]]; then
     stage=$(mktemp -d "$root/.unpack.XXXXXXXX")
     trap 'rm -rf -- "$stage"' EXIT
-    tar -xJf "$archive" --no-same-owner -C "$stage"
+    xz -dc "$archive" | tar -x --no-same-owner -C "$stage"
     (cd "$stage/rattle" && sha256sum --quiet -c "$root/dist/files.sha256") ||
         die 'Unpacked files failed verification.'
-    # Publish a complete directory. Another first run may have finished first.
-    mv -Tn "$stage/rattle" "$root/rattle"
+    # Publish a complete directory. Only the winner of atomic publication (whose staged
+    # directory was actually moved out) skips re-hashing; GNU mv -Tn returns 0 on EEXIST.
+    mv -Tn "$stage/rattle" "$root/rattle" 2>/dev/null || true
+    if [[ ! -e $stage/rattle ]]; then
+        verified_fresh=true
+    fi
 fi
 [[ -d rattle && ! -L rattle ]] && cmp -s dist/files.sha256 rattle/SHA256SUMS ||
     die 'Existing rattle/ differs from this release. Move it aside and retry.'
 [[ -x rattle/bin/rattle && -x rattle/bin/rattlec ]] ||
     die 'Cannot execute the compiler. Check directory permissions or move the checkout off a noexec mount.'
-bash verify.sh || die 'Toolchain check failed. Check the files, available memory and CPU support for x86-64-v3.'
+
+if $verified_fresh; then
+    bash verify.sh --skip-hash || die 'Toolchain check failed. Check the files, available memory and CPU support for x86-64-v3.'
+else
+    bash verify.sh || die 'Toolchain check failed. Check the files, available memory and CPU support for x86-64-v3.'
+fi
+
 # Some ZIP extractors lose executable permissions on the outer scripts.
 chmod u+x bin/rattle bin/rattlec setup.sh verify.sh
 printf 'Ready. Try ./bin/rattlec examples/hello.rt -o ./hello && ./hello\n'

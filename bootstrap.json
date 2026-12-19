@@ -2,42 +2,58 @@
   "repository": "https://github.com/anthropics/rattle",
   "commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
   "tracked_source_diff": false,
-  "build": "Upstream bootstrap steps resumed from checkpoints after interruptions. Final two builds at -O3 with the supplied profile.",
-  "host_rust_for_bootstrap": "rustc 1.99.0-nightly (d453bdd8f 2026-08-14)",
+  "build": "Self-hosted two-stage -O3 fixed-point rebuild with upstream profile.txt, linked against a stripped x86-64-v3 fat-LTO AnTT/musl image (-Os default for elaborator/tactics crates, -O3 for hot kernel/runtime crates, safe ICF, upstream LLVM exclusions and safety checks preserved).",
+  "host_rust_for_image": "rustc 1.99.0-nightly (d453bdd8f 2026-08-14)",
+  "image_build_flags": {
+    "target": "x86_64-unknown-linux-musl",
+    "rustflags": [
+      "-Cllvm-args=-opt-disable=ipsccp,argpromotion",
+      "-Cllvm-args=-opt-bisect-verbose=false",
+      "-Ctarget-cpu=x86-64-v3",
+      "-Clink-arg=--icf=safe",
+      "-Clink-arg=--build-id=sha1"
+    ],
+    "profile_release": {
+      "lto": "fat",
+      "codegen_units": 16,
+      "trim_paths": "all",
+      "overflow_checks": true,
+      "antt_appendvec_debug_assertions": true,
+      "default_opt_level": "s",
+      "o3_packages": [
+        "antt-judge",
+        "antt-values",
+        "antt-terms",
+        "antt-appendvec",
+        "antt-native",
+        "antt-matches",
+        "antt-refiner",
+        "antt-facade",
+        "memchr",
+        "num-bigint"
+      ],
+      "image_stripped_before_join": true
+    }
+  },
+  "image_stripped_sha256": "c8899602f0170dddc4fc4fecb94bd923d31d23944ce8d1e17e2264afeb58b23d",
   "compiler_sha256": {
-    "stage1": "afa2ab2610a69e38f57c0628b600283de3cd6e138a14242dfe8e93715982b764",
-    "stage2": "3afba12bb911d5190573d1c0f68495464d0339aaf7f8f4f2093ca90cd20c286c",
-    "stage3": "3766975e477db29a75ae4b765d91fe4ec3094f4bcc62986fa131cce1e2accda5",
-    "stage4": "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0",
-    "stage5": "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0",
-    "installed": "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0"
+    "stageA": "68ba8c9432e28e9a3987d47c4d4a0ff19e1a4c2b329f409d5b0116e72f09ccdf",
+    "stageB": "68ba8c9432e28e9a3987d47c4d4a0ff19e1a4c2b329f409d5b0116e72f09ccdf",
+    "installed": "68ba8c9432e28e9a3987d47c4d4a0ff19e1a4c2b329f409d5b0116e72f09ccdf"
   },
-  "stage4": {
-    "files": 837,
-    "sha256_of_sorted_sha256sum_lines": "95ba42e859cc4e83a1ec6f7f1cc87af7afaa302e04b66a37747d6e8551f241f4"
+  "stageA": {
+    "files": 838,
+    "sha256_of_sorted_sha256sum_lines": "2e7ce0402478a3b8820556425e85668750eb12de9cee120ee8ce2766b7312b02"
   },
-  "stage5": {
-    "files": 837,
-    "sha256_of_sorted_sha256sum_lines": "95ba42e859cc4e83a1ec6f7f1cc87af7afaa302e04b66a37747d6e8551f241f4"
+  "stageB": {
+    "files": 838,
+    "sha256_of_sorted_sha256sum_lines": "2e7ce0402478a3b8820556425e85668750eb12de9cee120ee8ce2766b7312b02"
   },
   "standard_library": {
     "files": 36,
-    "sha256_of_sorted_sha256sum_lines": "bc6fff08c6bc52511ffc7c312209aeec9315b38adf73c840e0e30ab2311aeea2"
+    "sha256_of_sorted_sha256sum_lines": "2f06f62d8ba774bc37c573d72f942d26a12675bcf6c5d4f098848fcc0b321ec0"
   },
-  "upstream_recursive_diff_exit": 0,
-  "independent_manifest_match": true,
-  "limit": "Matching rebuilds establish reproducibility. The compiler executable itself is unverified.",
-  "elapsed_including_interruptions": {
-    "from_first_log_utc": "2026-12-18T17:42:28+00:00",
-    "to_compiler_utc": "2026-12-18T22:40:09+00:00",
-    "seconds": 17861
-  },
-  "standalone_checks": [
-    "Version, help, seven invalid invocations and source protection passed",
-    "Development program printed Hello from Rattle. Sum of squares = 55",
-    "Release program printed Hello from Rattle. Sum of squares = 55",
-    "--incremental passed a live edit from 55 to 66",
-    "--watch passed a live edit from 55 to 66",
-    "All standalone compiler checks passed."
-  ]
+  "upstream_git_diff_clean": true,
+  "fixed_point_match": true,
+  "limit": "Matching rebuilds establish reproducibility. The compiler executable itself is unverified."
 }

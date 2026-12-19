@@ -1,59 +1,150 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # Convenience driver for a single Rattle application crate, with the preview's
 # seven precompiled standard library crates. No installation or network needed.
-set -euo pipefail
+set -eu
 
-root=$(dirname "$(dirname "$(realpath "$0")")")
-if [[ ! -x $root/rattle/bin/rattle ]]; then
+self=$0
+[ ! -L "$self" ] || self=$(realpath "$self")
+case "$self" in
+    */*) dir=${self%/*}; [ -n "$dir" ] || dir=/ ;;
+    *) dir=. ;;
+esac
+if [ -L "$dir" ]; then
+    dir=$(CDPATH= cd -- "$dir" && pwd -P)
+else
+    case "$dir" in
+        /*) case "$dir" in */../*|*/..|*/./*|*/.) dir=$(CDPATH= cd -- "$dir" && pwd -P) ;; esac ;;
+        *) dir=$(CDPATH= cd -- "$dir" && pwd -P) ;;
+    esac
+fi
+root=${dir%/*}
+[ -n "$root" ] || root=/
+
+if [ ! -x "$root/rattle/bin/rattle" ]; then
     bash "$root/setup.sh" >&2
 fi
 root=$root/rattle
 compiler=$root/bin/rattle
+
 usage() {
     cat <<'HELP'
-Usage: rattlec [-O3 | --release] [--incremental | --watch] [-o OUTPUT] SOURCE.rt
+Usage: rattlec [OPTIONS] [-o OUTPUT] SOURCE.rt
 
 Build a local x86-64 Linux executable using Anthropic Rattle.
-The default output is SOURCE without .rt. Use --release for an optimized build.
-In incremental mode, press Enter to rebuild after each edit. Ctrl-D ends the session.
+The default output is SOURCE without .rt.
+
+Options:
+  --release, -O3          Optimize with -O3
+  --whole-program         With --release, optimize all crates as one
+  --no-fallback           With --release, fail instead of falling back
+  --no-debug-assertions   Disable debug_assert! in the application crate
+  --fuel COUNT            Dev specialization fuel (default: 1024)
+  --threads, -j COUNT     Number of compiler threads
+  --incremental           Rebuild on Enter (Ctrl-D ends the session)
+  --watch                 Rebuild on saved changes
+  -o, --output OUTPUT     Output executable path
+  -V, --version           Print compiler version
+  -h, --help              Show this help
+
 All builds through this helper skip proofs. Use only with trusted research code.
 HELP
 }
+
 src=
 dest=
 opt=
+whole=
+nofb=
+nodebug=
+fuel=
+threads=
 mode=
-while (( $# )); do
+
+while [ $# -gt 0 ]; do
     case "$1" in
         --help|-h) usage; exit 0 ;;
-        --version|-V) cat "$root/VERSION"; exit 0 ;;
+        --version|-V)
+            if [ ! -f "$root/VERSION" ] || [ ! -r "$root/VERSION" ]; then
+                printf 'rattlec: cannot read %s/VERSION\n' "$root" >&2
+                exit 1
+            fi
+            while IFS= read -r line || [ -n "$line" ]; do
+                printf '%s\n' "$line"
+            done < "$root/VERSION"
+            exit 0 ;;
         --release|-O3) opt=-O3 ;;
-        --incremental|--watch) mode=$1 ;;
+        --whole-program) whole=--whole-program ;;
+        --no-fallback) nofb=--no-fallback ;;
+        --no-debug-assertions) nodebug=1 ;;
+        --incremental|--watch)
+            if [ -n "$mode" ]; then usage >&2; exit 2; fi
+            mode=$1 ;;
+        --fuel)
+            shift
+            if [ $# -eq 0 ] || [ -z "$1" ]; then usage >&2; exit 2; fi
+            fuel=$1 ;;
+        --threads|-j)
+            shift
+            if [ $# -eq 0 ] || [ -z "$1" ]; then usage >&2; exit 2; fi
+            threads=$1 ;;
         -o|--output)
             shift
-            if (( ! $# )); then usage >&2; exit 2; fi
+            if [ $# -eq 0 ] || [ -z "$1" ]; then usage >&2; exit 2; fi
             dest=$1 ;;
         -*) usage >&2; exit 2 ;;
-        *) if [[ -n $src ]]; then usage >&2; exit 2; fi; src=$1 ;;
+        *)
+            if [ -n "$src" ]; then usage >&2; exit 2; fi
+            src=$1 ;;
     esac
     shift
 done
-if [[ ! -f $src || $src != *.rt || ( -n $mode && -n $opt ) ]]; then
-    usage >&2
+
+case "$src" in
+    *.rt) ;;
+    *) usage >&2; exit 2 ;;
+esac
+if [ ! -f "$src" ]; then usage >&2; exit 2; fi
+if [ -n "$mode" ] && { [ -n "$opt" ] || [ -n "$whole" ] || [ -n "$nofb" ]; }; then
+    usage >&2; exit 2
+fi
+if { [ -n "$whole" ] || [ -n "$nofb" ]; } && [ -z "$opt" ]; then
+    usage >&2; exit 2
+fi
+if [ -n "$fuel" ] && [ -n "$opt" ]; then
+    usage >&2; exit 2
+fi
+
+if [ -z "$dest" ]; then
+    dest=${src%.rt}
+fi
+if [ -z "$dest" ] || [ -d "$dest" ] || [ "$dest" -ef "$src" ]; then
+    printf '%s\n' "Choose a separate executable path with -o." >&2
     exit 2
 fi
-dest=${dest:-${src%.rt}}
-if [[ -z $dest || -d $dest || $dest -ef $src ]]; then
-    echo "Choose a separate executable path with -o." >&2
-    exit 2
-fi
-if [[ $root == *,* || $src == *,* ]]; then
-    echo "Rattle uses commas to separate dependencies. Use paths without commas." >&2
-    exit 2
-fi
-names=(core os access heap global alloc std)
-args=(build --unproved --crate-name app --output "$dest" --library-crates core,os,access,heap,global,alloc,std)
-if [[ -n $opt ]]; then args+=("$opt"); fi
-if [[ -n $mode ]]; then args+=("$mode"); fi
-for name in "${names[@]}"; do args+=("$name=$root/lib/$name.rti"); done
-exec "$compiler" "${args[@]}" "app=$src,core,std"
+case "$root" in
+    *,*) printf '%s\n' "Rattle uses commas to separate dependencies. Use paths without commas." >&2; exit 2 ;;
+esac
+case "$src" in
+    *,*) printf '%s\n' "Rattle uses commas to separate dependencies. Use paths without commas." >&2; exit 2 ;;
+esac
+
+set -- build --unproved --crate-name app --output "$dest" \
+    --library-crates core,os,access,heap,global,alloc,std
+[ -z "$opt" ] || set -- "$@" "$opt"
+[ -z "$whole" ] || set -- "$@" "$whole"
+[ -z "$nofb" ] || set -- "$@" "$nofb"
+[ -z "$nodebug" ] || set -- "$@" --no-debug-assertions app
+[ -z "$fuel" ] || set -- "$@" --fuel "$fuel"
+[ -z "$threads" ] || set -- "$@" --threads "$threads"
+[ -z "$mode" ] || set -- "$@" "$mode"
+
+lib=$root/lib
+exec "$compiler" "$@" \
+    "core=$lib/core.rti" \
+    "os=$lib/os.rti" \
+    "access=$lib/access.rti" \
+    "heap=$lib/heap.rti" \
+    "global=$lib/global.rti" \
+    "alloc=$lib/alloc.rti" \
+    "std=$lib/std.rti" \
+    "app=$src,core,std"
