@@ -1,0 +1,11 @@
+#![targets("x86_64-linux")]
+
+#[unconfined]
+fn main() {
+    let squares = [1u32, 4, 9, 16, 25];
+    let mut total = 0u32;
+    for n in squares {
+        total += n;
+    }
+    println!("Hello from Rattle. Sum of squares = {total}");
+}

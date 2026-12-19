@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Convenience driver for a single Rattle application crate, with the preview's
+# seven precompiled standard library crates. No installation or network needed.
+set -euo pipefail
+
+root=$(dirname "$(dirname "$(realpath "$0")")")
+if [[ ! -x $root/rattle/bin/rattle ]]; then
+    bash "$root/setup.sh" >&2
+fi
+root=$root/rattle
+compiler=$root/bin/rattle
+usage() {
+    cat <<'HELP'
+Usage: rattlec [-O3 | --release] [--incremental | --watch] [-o OUTPUT] SOURCE.rt
+
+Build a local x86-64 Linux executable using Anthropic Rattle.
+The default output is SOURCE without .rt. Use --release for an optimized build.
+In incremental mode, press Enter to rebuild after each edit. Ctrl-D ends the session.
+All builds through this helper skip proofs. Use only with trusted research code.
+HELP
+}
+src=
+dest=
+opt=
+mode=
+while (( $# )); do
+    case "$1" in
+        --help|-h) usage; exit 0 ;;
+        --version|-V) cat "$root/VERSION"; exit 0 ;;
+        --release|-O3) opt=-O3 ;;
+        --incremental|--watch) mode=$1 ;;
+        -o|--output)
+            shift
+            if (( ! $# )); then usage >&2; exit 2; fi
+            dest=$1 ;;
+        -*) usage >&2; exit 2 ;;
+        *) if [[ -n $src ]]; then usage >&2; exit 2; fi; src=$1 ;;
+    esac
+    shift
+done
+if [[ ! -f $src || $src != *.rt || ( -n $mode && -n $opt ) ]]; then
+    usage >&2
+    exit 2
+fi
+dest=${dest:-${src%.rt}}
+if [[ -z $dest || -d $dest || $dest -ef $src ]]; then
+    echo "Choose a separate executable path with -o." >&2
+    exit 2
+fi
+if [[ $root == *,* || $src == *,* ]]; then
+    echo "Rattle uses commas to separate dependencies. Use paths without commas." >&2
+    exit 2
+fi
+names=(core os access heap global alloc std)
+args=(build --unproved --crate-name app --output "$dest" --library-crates core,os,access,heap,global,alloc,std)
+if [[ -n $opt ]]; then args+=("$opt"); fi
+if [[ -n $mode ]]; then args+=("$mode"); fi
+for name in "${names[@]}"; do args+=("$name=$root/lib/$name.rti"); done
+exec "$compiler" "${args[@]}" "app=$src,core,std"
